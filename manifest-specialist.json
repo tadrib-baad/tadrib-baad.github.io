@@ -1,0 +1,40 @@
+{
+ "id": "obour-specialist",
+ "name": "تدريب عن بعد للأخصائيين",
+ "short_name": "تدريب عن بعد أخصائي",
+ "description": "لوحة الأخصائي - تدريب عن بعد",
+ "lang": "ar",
+ "dir": "rtl",
+ "start_url": "dashboard.html?source=pwa",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#ffffff",
+ "theme_color": "#0E6A73",
+ "icons": [
+  {
+   "src": "assets/icons/spec-icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "assets/icons/spec-icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "assets/icons/spec-maskable-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "assets/icons/spec-maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

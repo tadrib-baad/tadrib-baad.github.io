@@ -121,6 +121,16 @@
     <button id="loginBtn">دخول</button>
     <p id="loginErr" class="muted" style="color:#dc2626"></p>
     <p class="muted" style="margin-top:10px"><a href="#" id="modeLink" style="color:#0e8791;font-weight:700;text-decoration:none">إنشاء حساب جديد</a></p>
+    <p class="muted" style="margin-top:4px"><a href="#" id="forgotLink" style="color:#6b7f7a;text-decoration:underline">نسيت كلمة السر؟</a></p>
+  </div>
+  <div id="resetCard" class="card hidden" style="max-width:400px;margin:7vh auto 0;text-align:center">
+    <img class="lg-logo" src="assets/img/logo.png" alt="تدريب عن بعد">
+    <h2>تعيين كلمة مرور جديدة</h2>
+    <p class="lg-sub">وصلت من رابط الاستعادة — اختر كلمة مرور جديدة لحسابك</p>
+    <input type="password" id="pw1" placeholder="كلمة المرور الجديدة">
+    <input type="password" id="pw2" placeholder="تأكيد كلمة المرور الجديدة">
+    <button id="resetBtn">تعيين كلمة المرور</button>
+    <p id="resetErr" class="muted" style="color:#dc2626"></p>
   </div>
   <div id="pendingCard" class="card hidden" style="max-width:400px;margin:7vh auto 0;text-align:center">
     <h2 id="pendTitle">حسابك بانتظار موافقة المشرف</h2>
@@ -1020,6 +1030,48 @@ if(token){ boot().catch(e=>{
   else { toast("تعذر الاتصال، أعد تحميل الصفحة (الجلسة محفوظة)"); }
 }); }
 else $("loginCard").classList.remove("hidden");
+
+/* ---- forgot password: send recovery email, and land here from the recovery link ---- */
+$("forgotLink").onclick=async e=>{
+  e.preventDefault();
+  $("loginErr").style.color="#dc2626";
+  const em=$("email").value.trim();
+  if(!em){ $("loginErr").textContent="اكتب بريدك الإلكتروني في الحقل أعلاه ثم اضغط «نسيت كلمة السر؟»"; return; }
+  $("loginErr").textContent="";
+  try{
+    const r=await fetch(SUPA+"/auth/v1/recover?redirect_to="+encodeURIComponent(location.origin+location.pathname),{method:"POST",headers:{"apikey":PK,"Content-Type":"application/json"},body:JSON.stringify({email:em})});
+    if(!r.ok){ const j=await r.json().catch(()=>null); throw (j&&(j.msg||j.error_description))||"تعذر الإرسال"; }
+    $("loginErr").style.color="#0e8791";
+    $("loginErr").textContent="إن كان البريد مسجلًا لدينا، أرسلنا إليه رابط إعادة تعيين كلمة المرور (صالح لمدة ساعة).";
+  }catch(err){ $("loginErr").textContent=String(err); }
+};
+(function(){
+  try{
+    const h=new URLSearchParams(location.hash.slice(1));
+    if(h.get("type")==="recovery" && h.get("access_token")){
+      const rt=h.get("access_token");
+      $("loginCard").classList.add("hidden");
+      $("app").classList.add("hidden");
+      $("resetCard").classList.remove("hidden");
+      $("resetBtn").onclick=async()=>{
+        const p1=$("pw1").value, p2=$("pw2").value;
+        if(p1.length<8){ $("resetErr").textContent="كلمة المرور 8 أحرف على الأقل"; return; }
+        if(p1!==p2){ $("resetErr").textContent="كلمتا المرور غير متطابقتين"; return; }
+        $("resetErr").textContent="";
+        try{
+          const r=await fetch(SUPA+"/auth/v1/user",{method:"PUT",headers:{"apikey":PK,"Content-Type":"application/json","Authorization":"Bearer "+rt},body:JSON.stringify({password:p1})});
+          const j=await r.json().catch(()=>null);
+          if(!r.ok) throw (j&&(j.msg||j.error_description))||"تعذر التعيين — أعد طلب الرابط";
+          history.replaceState(null,"",location.pathname);
+          $("resetCard").classList.add("hidden");
+          $("loginCard").classList.remove("hidden");
+          $("loginErr").style.color="#0e8791";
+          $("loginErr").textContent="تم تعيين كلمة المرور الجديدة. سجّل الدخول بها الآن.";
+        }catch(e){ $("resetErr").textContent=String(e); }
+      };
+    }
+  }catch(e){}
+})();
 </script>
 </body>
 </html>

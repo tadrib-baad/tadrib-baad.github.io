@@ -2,8 +2,8 @@
 window.OBOUR_DEFAULT_PACKAGE = {
  "packageId": "obour-demo-week-01",
  "version": 3,
- "center": "عبور للرعاية والتأهيل",
- "branch": "فرع شباب شمال أبها",
+ "center": "تدريب عن بعد",
+ "branch": "",
  "pageTitle": "حقيبتي التدريبية الأسبوعية",
  "week": "الأسبوع الرابع عشر",
  "tagline": "معاً نواصل رحلة التعلم أينما كنا",

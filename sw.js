@@ -1,7 +1,7 @@
-/* تدريب عن بعد SW. 20261210171123 is stamped by deploy.sh on every deploy, so a new build gets a new cache
+/* تدريب عن بعد SW. 20261210171542 is stamped by deploy.sh on every deploy, so a new build gets a new cache
    and old caches are deleted. Pages/JS/CSS are network-first (never stale after a deploy);
    only fonts, logo and icons are cache-first. API (Supabase), video and audio bypass the SW. */
-var V="obour-20261210171123";
+var V="obour-20261210171542";
 var SHELL=["assets/img/logo.png","assets/icons/icon-192.png","assets/icons/icon-512.png","assets/icons/maskable-512.png","assets/icons/apple-touch-icon.png",
   "assets/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2","assets/fonts/ibm-plex-sans-arabic-arabic-500-normal.woff2","assets/fonts/ibm-plex-sans-arabic-arabic-700-normal.woff2"];
 self.addEventListener("install",function(e){

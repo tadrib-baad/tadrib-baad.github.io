@@ -182,6 +182,9 @@
         <button id="saveWeekBtn">حفظ أهداف الأسبوع</button>
         <button type="button" class="ghost" id="pptxBtn">تصدير PowerPoint لأولياء الأمور</button>
         <button type="button" class="ghost" id="vidBtn">تحميل فيديوهات الأهداف</button>
+        <a id="vidSave" download="goal-videos.zip" hidden>حفظ ملف الفيديوهات (ZIP)</a>
+        <button type="button" class="ghost" id="vidRetry" hidden>إعادة المحاولة</button>
+        <span class="muted" id="vidStatus" role="status" aria-live="polite"></span>
         <span class="muted" id="curWeek"></span>
       </div>
     </div>
@@ -483,6 +486,7 @@ function fallbackCopy(t){
 }
 let benSeq = 0;
 async function selectBen(id){
+  window.dispatchEvent(new Event("training-goal-selection-changed"));
   const seq = ++benSeq;
   curBen = bens.find(b=>b.id===id);
   renderBens();
@@ -566,6 +570,7 @@ function renderBankChecks(){
   updCount();
 }
 function updCount(){
+  window.dispatchEvent(new Event("training-goal-selection-changed"));
   $("pickCount").textContent = "المحدد: " + picks.size;
   const titles = {}; bank.forEach(g=>titles[g.code]=g.title);
   const box = $("pickChips"); box.innerHTML = "";
@@ -1003,24 +1008,135 @@ $("pptxBtn").onclick = async ()=>{
   }catch(e){ toast("خطأ: "+e); }
   btn.disabled=false;
 };
-$("vidBtn").onclick = async ()=>{
-  if(!curBen){ toast("اختر مستفيدًا أولًا"); return; }
-  if(!picks.size){ toast("حدّد أهدافًا أولًا"); return; }
-  const bn=benName(curBen).replace(/[\\/:*?"<>|]/g,"");
-  const vids=[...picks].map(c=>{ const g=bankBy(c)||{}; const m=g.media||{}; return m.video?{file:m.video,code:c,title:(g.title||c).replace(/[\\/:*?"<>|]/g,"")}:null; }).filter(Boolean);
-  if(!vids.length){ toast("لا توجد فيديوهات جاهزة للأهداف المحددة بعد"); return; }
-  const btn=$("vidBtn"); btn.disabled=true; const old=btn.textContent; btn.textContent="جاري التحميل…";
-  try{
-    const zip=new JSZip(); let got=0; let idx="";
-    for(const v of vids){ const r=await fetch("assets/video/"+v.file); if(r.ok){ zip.file("goal-"+v.code+".mp4", await r.blob(), {compression:"STORE"}); idx+="goal-"+v.code+".mp4  =  "+v.title+"\r\n"; got++; } }
-    if(!got){ toast("تعذر تحميل الفيديوهات"); return; }
-    zip.file("list.txt","\ufeff"+idx); const blob=await zip.generateAsync({type:"blob",compression:"STORE"});
-    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="goal-videos.zip"; a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-    toast("تم تحميل "+got+" فيديو");
-  }catch(e){ toast("خطأ: "+e); }
-  btn.disabled=false; btn.textContent=old;
-};
+(() => {
+  "use strict";
+  let preparedUrl = null;
+  let selectionRevision = 0;
+  let cancelCurrent = null;
+  const btn = $("vidBtn");
+  const status = $("vidStatus");
+  const save = $("vidSave");
+  const retry = $("vidRetry");
+  function clearPrepared() {
+    if (preparedUrl) URL.revokeObjectURL(preparedUrl);
+    preparedUrl = null;
+    save.removeAttribute("href");
+    save.hidden = true;
+    retry.hidden = true;
+  }
+  window.addEventListener("pagehide", e => { if (!e.persisted) clearPrepared(); });
+  window.addEventListener("training-goal-selection-changed", () => {
+    selectionRevision++;
+    cancelCurrent?.abort();
+    clearPrepared();
+    status.textContent = "";
+  });
+  async function receiveVideo(file, signal) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal.aborted) cancel(); else signal.addEventListener("abort", cancel, {once:true});
+    const timer = setTimeout(cancel, 30000);
+    try {
+      const response = await fetch("assets/video/" + encodeURIComponent(file), {signal: controller.signal});
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const blob = await response.blob();
+      if (!blob.size || /^(text\/|application\/(?:json|xml))/i.test(blob.type)) throw new Error("Not a video");
+      return blob;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  function videoName(title, used) {
+    const raw = String(title).normalize("NFC").replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "");
+    let stem = "", bytes = 0;
+    const encoder = new TextEncoder();
+    for (const ch of raw || "فيديو الهدف") {
+      const size = encoder.encode(ch).length;
+      if (bytes + size > 220) break;
+      stem += ch; bytes += size;
+    }
+    stem = stem.replace(/[ .]+$/g, "");
+    if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = "فيديو " + stem;
+    let name = stem + ".mp4";
+    for (let n=2; used.has(name.toLowerCase()); n++) name = `${stem} (${n}).mp4`;
+    used.add(name.toLowerCase());
+    return name;
+  }
+  btn.onclick = async () => {
+    if (!curBen) { toast("اختر مستفيدًا أولًا"); return; }
+    if (!picks.size) { toast("حدّد أهدافًا أولًا"); return; }
+    clearPrepared();
+    const selected = Array.from(picks);
+    const beneficiary = curBen;
+    const revision = selectionRevision;
+    const stillCurrent = () => selectionRevision === revision && curBen === beneficiary && picks.size === selected.length && selected.every(code => picks.has(code));
+    const vids = selected.map(code => {
+      const g = bankBy(code) || {};
+      const file = g.media?.video;
+      return typeof file === "string" && file ? {file, title:g.title || "فيديو الهدف"} : null;
+    }).filter(Boolean);
+    if (!vids.length) { status.textContent = "لا توجد فيديوهات جاهزة للأهداف المحددة بعد."; return; }
+    const old = btn.textContent;
+    const run = new AbortController();
+    cancelCurrent = run;
+    btn.disabled = true;
+    btn.textContent = "جاري تجهيز الفيديوهات…";
+    status.textContent = "جاري تجهيز ملفات الفيديو…";
+    try {
+      if (typeof JSZip !== "function") throw new Error("ZIP unavailable");
+      const zip = new JSZip();
+      const files = new Array(vids.length);
+      let next = 0, finished = 0;
+      status.textContent = `جاري تجهيز الفيديوهات: 0 من ${vids.length}…`;
+      async function worker() {
+        while (stillCurrent() && next < vids.length) {
+          const i = next++;
+          try { files[i] = await receiveVideo(vids[i].file, run.signal); }
+          catch (_) { /* An unavailable file does not stop the other downloads. */ }
+          if (stillCurrent()) status.textContent = `جاري تجهيز الفيديوهات: ${++finished} من ${vids.length}…`;
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(2, vids.length)}, worker));
+      if (!stillCurrent()) return;
+      const saved = [];
+      const usedNames = new Set();
+      for (const [i,v] of vids.entries()) {
+        if (!files[i]) continue;
+        const name = videoName(v.title, usedNames);
+        zip.file(name, new Uint8Array(await files[i].arrayBuffer()), {compression:"STORE"});
+        files[i] = null;
+        saved.push({name,title:v.title});
+      }
+      if (!stillCurrent()) return;
+      if (!saved.length) {
+        status.textContent = "تعذّر تنزيل الفيديوهات. تحقّق من الاتصال وحاول مرة أخرى.";
+        retry.hidden = false;
+        return;
+      }
+      status.textContent = "جاري تجهيز ملف ZIP…";
+      zip.file("list.txt", "\ufeff" + saved.map(v => `${v.name}  =  ${v.title}`).join("\r\n"));
+      const archive = await zip.generateAsync({type:"blob",compression:"STORE"});
+      if (!stillCurrent()) return;
+      preparedUrl = URL.createObjectURL(archive);
+      save.href = preparedUrl;
+      save.hidden = false;
+      const missed = selected.length - saved.length;
+      status.textContent = missed
+        ? `الملف جاهز للحفظ: ${saved.length} من ${selected.length} فيديو. لم تُضف ${missed} لعدم توفرها أو لتعذّر الاتصال.`
+        : `الملف جاهز للحفظ: ${saved.length} فيديو.`;
+    } catch (_) {
+      if (!stillCurrent()) return;
+      status.textContent = "تعذّر تجهيز ملف الفيديوهات. حاول مرة أخرى.";
+      retry.hidden = false;
+    } finally {
+      if (cancelCurrent === run) cancelCurrent = null;
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  };
+  retry.onclick = () => btn.click();
+})();
 $("copyDailyBtn").onclick = ()=>{ copyText($("dailyBody").dataset.text||"").then(()=>toast("تم نسخ الملخص")); };
 $("exportBtn").onclick = exportLog;
 $("deleteBtn").onclick = deleteLog;

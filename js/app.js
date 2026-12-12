@@ -78,8 +78,8 @@ function serverPackage(p){
   rotateGoals(pkg.goals);
   return pkg;
 }
-function bName(){ var t=qs.get("b")||(PKG.beneficiary&&PKG.beneficiary.token)||""; try{ var n=t&&localStorage.getItem("obour:name:"+t); if(n) return n; }catch(e){} return (PKG.beneficiary&&PKG.beneficiary.firstName)||""; }
-var token = qs.get("b") || GCODE || (PKG.beneficiary && PKG.beneficiary.token) || "default";
+function bName(){ var t=(PKG.beneficiary&&PKG.beneficiary.token)||""; try{ var n=t&&localStorage.getItem("obour:name:"+t); if(n) return n; }catch(e){} return (PKG.beneficiary&&PKG.beneficiary.firstName)||""; }
+var token = GCODE || (PKG.beneficiary && PKG.beneficiary.token) || "default";
 var SKEY = "obour:v2:" + token;
 
 /* data generation: test data before this moment was wiped on the server. A device whose local store is older
@@ -985,7 +985,7 @@ function renderSettings(){
   var nwrap=el("div"); nwrap.style.cssText="display:flex;gap:8px;align-items:center";
   var inp=el("input"); inp.type="text"; inp.maxLength=30; inp.placeholder="الاسم الأول"; inp.value=bName(); inp.setAttribute("aria-label","اسم المستفيد");
   inp.style.cssText="font-family:inherit;font-size:1rem;padding:10px 12px;border-radius:12px;border:1.5px solid #cfe3e0;width:128px;text-align:right;background:#fbfdfd;color:var(--ink)";
-  function saveName(){ var t=qs.get("b")||(PKG.beneficiary&&PKG.beneficiary.token)||""; var v=inp.value.trim(); try{ if(t){ if(v) localStorage.setItem("obour:name:"+t,v); else localStorage.removeItem("obour:name:"+t); } }catch(e){} toast("تم حفظ الاسم"); }
+  function saveName(){ var t=(PKG.beneficiary&&PKG.beneficiary.token)||""; var v=inp.value.trim(); try{ if(t){ if(v) localStorage.setItem("obour:name:"+t,v); else localStorage.removeItem("obour:name:"+t); } }catch(e){} toast("تم حفظ الاسم"); }
   inp.onchange=saveName; inp.onfocus=function(){ inp.select(); };
   var svb=el("button",null,"حفظ"); svb.style.cssText="background:var(--teal);color:#fff;border-radius:99px;padding:10px 18px;font-weight:700;font-size:.9rem"; svb.onclick=saveName;
   nwrap.appendChild(inp); nwrap.appendChild(svb); nm.appendChild(nwrap); sec.appendChild(nm);
@@ -1086,23 +1086,28 @@ else if(dsc==="report") renderReport();
 else if(dg){ var g0=goalById(dg); if(g0){ if(dsc==="intro") renderGoalIntro(g0); else renderActivity(g0, Math.min(parseInt(da||"0",10)||0, g0.activities.length-1)); } else renderHome(); }
 else renderHome();
 }
-var bTok=qs.get("b");
-if(GCODE){
-  consentThen(function(){
-  apiPost({action:"package"}).then(function(p){
-    if(!p || !p.name) throw 0;
-    PKG = serverPackage(p); boot();
-  }).catch(function(){
-    root.innerHTML = "";
+  function linkRequired(unavailable){
+    root.textContent = "";
     var sc = el("div", "screen");
-    sc.appendChild(el("h2", null, "تعذّر تحميل الحقيبة التدريبية"));
-    sc.appendChild(el("p", null, "تأكد من الرابط ثم أعد المحاولة. إن استمرت المشكلة تواصل مع المركز."));
+    var title = el("h2", null, unavailable ? "تعذّر فتح رابط التدريب" : "افتحوا رابط التدريب الخاص بكم");
+    var message = el("p", null, unavailable
+      ? "تأكدوا من الاتصال وافتحوا الرابط الكامل اللي وصلكم من الأخصائي. لو لسه مش بيفتح، تواصلوا مع الأخصائي."
+      : "الحقيبة التدريبية بتفتح من الرابط اللي وصلكم من الأخصائي فقط.");
+    sc.appendChild(title);
+    sc.appendChild(message);
+    if (!unavailable) {
+      var a = el("a", "big-btn ghost", "دخول الأخصائيين");
+      a.href = "dashboard.html";
+      sc.appendChild(a);
+    }
     root.appendChild(sc);
+  }
+  if(!GCODE){ linkRequired(false); return; }
+  consentThen(function(){
+    apiPost({action:"package"}).then(function(p){
+      if(!p || !p.name || !Array.isArray(p.goals)) throw new Error("Package unavailable");
+      PKG = serverPackage(p);
+      boot();
+    }).catch(function(){ linkRequired(true); });
   });
-  });
-} else if(bTok){
-  fetch("packages/"+encodeURIComponent(bTok)+".json").then(function(r){
-    if(!r.ok) throw 0; return r.json();
-  }).then(function(p){ PKG=p; boot(); }).catch(function(){ boot(); });
-} else boot();
 })();

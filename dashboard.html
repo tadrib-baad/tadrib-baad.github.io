@@ -180,7 +180,9 @@
       <div id="bankTree"></div>
       <div class="row" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
         <button id="saveWeekBtn">حفظ أهداف الأسبوع</button>
-        <button type="button" class="ghost" id="pptxBtn">تصدير PowerPoint لأولياء الأمور</button>
+        <button type="button" class="ghost" id="pptxBtn">تصدير PDF لأولياء الأمور</button>
+        <a id="familyPdfSave" download hidden>حفظ ملف PDF</a>
+        <span id="familyPdfStatus" role="status" aria-live="polite" class="muted"></span>
         <button type="button" class="ghost" id="vidBtn">تحميل فيديوهات الأهداف</button>
         <a id="vidSave" download="goal-videos.zip" hidden>حفظ ملف الفيديوهات (ZIP)</a>
         <button type="button" class="ghost" id="vidRetry" hidden>إعادة المحاولة</button>
@@ -992,15 +994,25 @@ $("loginBtn").onclick = login;
 $("logoutBtn").onclick = doLogout;
 $("saveWeekBtn").onclick = saveWeek;
 function bankBy(c){ return bank.find(g=>g.code===c); }
-$("pptxBtn").onclick = async ()=>{
+(() => {
+const btn=$("pptxBtn"), save=$("familyPdfSave"), status=$("familyPdfStatus");
+let url=null, revision=0, running=false;
+function clear(){if(url)URL.revokeObjectURL(url);url=null;save.hidden=true;save.removeAttribute("href");status.textContent="";}
+window.addEventListener("training-goal-selection-changed",()=>{revision++;clear();});
+$("weekLabel").addEventListener("input",()=>{revision++;clear();});
+window.addEventListener("pagehide",e=>{if(!e.persisted)clear();});
+btn.onclick=async()=>{
+  if(running)return;
   if(!curBen){ toast("اختر مستفيدًا أولًا"); return; }
   if(!picks.size){ toast("حدّد أهدافًا أولًا"); return; }
   const cleanFilePart = value => String(value).normalize("NFC").replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g," ").replace(/\s+/g," ").replace(/^[ .]+|[ .]+$/g, "");
   const beneficiary = cleanFilePart(benName(curBen));
   const week = cleanFilePart($("weekLabel").value);
   if(!beneficiary || !week){ toast("اكتب مسمى الأسبوع قبل التصدير"); return; }
-  const btn=$("pptxBtn"); btn.disabled=true;
-  try{
+  clear();
+  const thisRun=revision;
+  running=true;btn.disabled=true;status.textContent="جاري تجهيز ملف PDF…";
+  try {
     const goals=[...picks].map(c=>{
       const g=bankBy(c)||{};
       const pg=g.parent_guide||{};
@@ -1008,11 +1020,16 @@ $("pptxBtn").onclick = async ()=>{
       return { khidma:"التأهيلية", majal:pg.majal||st||"—", hadaf:g.title||c,
         tatbiq:(pg.tatbiq&&pg.tatbiq.length?pg.tatbiq:[g.title||""]) };
     });
-    await ObourPptx.build(goals, `${beneficiary} - ${week}.pptx`);
-    toast("تم تصدير "+goals.length+(goals.length>2?" شرائح":" شريحة"));
-  }catch(e){ toast("خطأ: "+e); }
-  btn.disabled=false;
+    if(!window.jspdf?.jsPDF)await loadScript("vendor/jspdf.umd.min.js");
+    if(!window.TemplatePdf)await loadScript("js/family-pdf.js?v=1");
+    const out=await TemplatePdf.build(goals,(i,n)=>{if(thisRun===revision)status.textContent=`جاري تجهيز الصفحة ${i} من ${n}…`;});
+    if(thisRun!==revision){URL.revokeObjectURL(out);return;}
+    url=out; save.href=url; save.download=`${beneficiary} - ${week}.pdf`;save.hidden=false;
+    status.textContent=`ملف PDF جاهز للحفظ (${goals.length} صفحة).`;
+  }catch(e){if(thisRun===revision)status.textContent=e?.message==="PDF_TEXT_OVERFLOW"?"تعذّر تجهيز PDF لأن نص أحد الأهداف أطول من مساحة الصفحة.":"تعذّر تجهيز ملف PDF. حاول مرة أخرى.";}
+  finally{running=false;btn.disabled=false;}
 };
+})();
 (() => {
   "use strict";
   let preparedUrl = null;

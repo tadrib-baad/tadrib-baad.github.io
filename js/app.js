@@ -416,6 +416,26 @@ function renderGoalIntro(g){
   if(g.criterion) gd.appendChild(el("p",null,"<b>المعيار:</b> يُتقن الهدف "+g.criterion));
   if(g.steps&&g.steps.length){ var ol=el("ol",null,g.steps.map(function(st){return "<li>"+st+"</li>";}).join("")); gd.appendChild(el("p",null,"<b>خطوات الهدف:</b>")); gd.appendChild(ol); }
   if(g.video){ var vw=el("div","video-wrap"); var vd=el("video"); vd.controls=true; vd.setAttribute("playsinline",""); vd.preload="metadata"; vd.src="assets/video/"+g.video; vd.style.width="100%"; vd.style.borderRadius="14px"; vd.onerror=function(){ vw.innerHTML="<div class=\"result-row\">"+ic("film",16)+" <span>الفيديو التوضيحي</span><b>يُضاف قريبًا</b></div>"; }; vw.appendChild(vd); var vdl=el("a","vid-dl",ic("dl",16)+" تحميل الفيديو"); vdl.href="assets/video/"+g.video; vdl.setAttribute("download",((bName()||"").replace(/[\\/:*?"<>|]/g,"")?(bName().replace(/[\\/:*?"<>|]/g,"")+"-"):"")+((g.title||g.video).replace(/[\\/:*?"<>|]/g,""))+".mp4"); vw.appendChild(vdl); gd.appendChild(vw); } else gd.appendChild(el("div","result-row",ic("film",16)+" <span>فيديو توضيحي للهدف</span><b>يُضاف قريبًا</b>"));
+  if (g.video && /^\d{5}$/.test(String(g.code))) {
+    var stepFigure=document.createElement("figure");
+    stepFigure.style.cssText="margin:18px 0 0;";
+    var stepCaption=document.createElement("figcaption");
+    stepCaption.textContent="خطوات تنفيذ الهدف بالصور";
+    stepCaption.style.cssText="font-weight:700;margin:0 0 8px;";
+    var stepImg=document.createElement("img");
+    stepImg.alt="شرح مصوّر لخطوات تنفيذ الهدف. الخطوات مكتوبة فوق الفيديو.";
+    stepImg.decoding="async";
+    stepImg.style.cssText="display:block;width:100%;height:auto;border-radius:14px;";
+    stepFigure.append(stepCaption,stepImg);
+    if (window.GoalStepImage) window.GoalStepImage.render(g).then(function(pic){
+      if(!gd.isConnected) return;
+      var src=URL.createObjectURL(pic.blob);
+      stepImg.addEventListener("load",function(){URL.revokeObjectURL(src);},{once:true});
+      stepImg.addEventListener("error",function(){URL.revokeObjectURL(src);stepFigure.remove();},{once:true});
+      stepImg.width=pic.width; stepImg.height=pic.height; stepImg.src=src;
+      gd.appendChild(stepFigure);
+    }).catch(function(){});
+  }
   sc.appendChild(gd);
   fetch("assets/worksheets/manifest.json").then(function(r){ return r.ok?r.json():{}; }).then(function(m){
     var w=m&&m[g.code]; if(!w||!w.n) return;

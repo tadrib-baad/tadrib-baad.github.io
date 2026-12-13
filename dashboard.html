@@ -170,8 +170,8 @@
     <div class="card" id="weekCard">
       <h2>اختيار أهداف الأسبوع</h2>
       <div class="row" style="margin-bottom:10px">
-        <input type="text" id="weekLabel" style="max-width:220px" placeholder="مسمى الأسبوع">
-        <input type="text" id="weekNo" style="max-width:90px" placeholder="رقمه" inputmode="numeric">
+        <input type="text" id="weekLabel" maxlength="120" aria-label="مسمى الأسبوع" style="max-width:220px" placeholder="مسمى الأسبوع">
+        <input type="text" id="weekNo" maxlength="10" aria-label="رقم الأسبوع" style="max-width:90px" placeholder="رقمه" inputmode="numeric">
         <span id="pickCount" style="font-weight:700;color:#0e8791"></span>
         <button type="button" class="ghost" id="clearPicksBtn">مسح التحديد</button>
       </div>
@@ -179,7 +179,8 @@
       <input id="bankSearch" type="search" placeholder="🔍 ابحث عن هدف داخل المحطات..." autocomplete="off" style="width:100%;padding:10px 12px;margin-bottom:8px;border:1px solid #cbd5d3;border-radius:10px;font-size:15px;box-sizing:border-box"><div id="bankSearchInfo" class="muted" style="font-size:12px;margin-bottom:6px"></div>
       <div id="bankTree"></div>
       <div class="row" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
-        <button id="saveWeekBtn">حفظ أهداف الأسبوع</button>
+        <button type="button" id="saveWeekBtn" aria-describedby="weekScope">حفظ أهداف الأسبوع</button>
+        <button type="button" class="ghost" id="saveWeekOnlyBtn" aria-describedby="weekScope">حفظ مسمّى الأسبوع ورقمه للكل</button>
         <button type="button" class="ghost" id="pptxBtn">تصدير PDF لأولياء الأمور</button>
         <a id="familyPdfSave" download hidden>حفظ ملف PDF</a>
         <span id="familyPdfStatus" role="status" aria-live="polite" class="muted"></span>
@@ -189,6 +190,8 @@
         <span class="muted" id="vidStatus" role="status" aria-live="polite"></span>
         <span class="muted" id="curWeek"></span>
       </div>
+      <p class="muted" id="weekScope">مسمّى الأسبوع ورقمه لكل المستفيدين النشطين المسندين لك، حتى من دون أهداف. حفظ الأهداف يخصّ المستفيد المفتوح فقط.</p>
+      <p class="muted" id="weekSaveStatus" role="status" aria-live="polite"></p>
     </div>
 
     <div class="card" id="progCard">
@@ -486,12 +489,21 @@ function copyText(t){
 function fallbackCopy(t){
   return new Promise(res=>{ const ta=document.createElement("textarea"); ta.value=t; ta.style.position="fixed"; ta.style.opacity="0"; document.body.appendChild(ta); ta.select(); try{document.execCommand("copy");}catch(e){} ta.remove(); res(); });
 }
-let benSeq = 0;
+let benSeq = 0, weekBusy=false, weekLoadedId=null, weekSelection=0, sharedWeek=null, weekEdit=0, weekReadOK=false;
+function weekControls(){
+  const unavailable=!curBen||weekLoadedId!==curBen.id||!weekReadOK;
+  $("saveWeekBtn").disabled=$("saveWeekOnlyBtn").disabled=weekBusy||unavailable;
+  $("bankTree").inert=$("pickChips").inert=weekBusy||unavailable;$("clearPicksBtn").disabled=weekBusy||unavailable;
+}
+["weekLabel","weekNo"].forEach(id=>$(id).addEventListener("input",()=>{weekEdit++;$("weekSaveStatus").textContent="";}));
 async function selectBen(id){
   window.dispatchEvent(new Event("training-goal-selection-changed"));
-  const seq = ++benSeq;
+  const seq = ++benSeq, selection=++weekSelection, editing=weekEdit;
   curBen = bens.find(b=>b.id===id);
-  $("weekLabel").value = "";
+  weekLoadedId=null;weekReadOK=false;weekControls();
+  picks=new Set();renderBankChecks();
+  $("weekLabel").value = "";$("weekNo").value = "";
+  $("curWeek").textContent = "";$("weekSaveStatus").textContent="";
   renderBens();
   const code = curBen.guardian_codes && curBen.guardian_codes[0] && curBen.guardian_codes[0].code;
   const gurl = code ? guardianUrl(code) : "";
@@ -501,14 +513,20 @@ async function selectBen(id){
     c.onclick = ()=>{ copyText(gurl).then(()=>toast("تم نسخ الرابط الكامل")); };
     $("glinkRow").appendChild(c);
   }
-  // current week assignments
-  const asg = await api("assignments?beneficiary_id=eq."+id+"&active=eq.true&select=goal_code,week_label,week_no,sort&order=sort.asc");
-  if(seq === benSeq){ // skip if a newer selection or a manual edit happened while loading
-    picks = new Set(asg.map(a=>a.goal_code));
-    if(asg[0]){ $("weekLabel").value = asg[0].week_label; $("weekNo").value = asg[0].week_no; $("curWeek").textContent = "الحالي: "+asg.length+" أهداف ("+asg[0].week_label+")"; }
-    else { $("curWeek").textContent = "لا أهداف مسندة بعد"; }
-    renderBankChecks();
-  }
+  try {
+    const [asg,saved]=await Promise.all([
+      api("assignments?beneficiary_id=eq."+id+"&active=eq.true&select=goal_code,week_label,week_no,sort&order=sort.asc,id.asc"),
+      api("rpc/get_specialist_week_v1",{method:"POST",body:"{}"})
+    ]);
+    if(selection!==weekSelection)return;
+    sharedWeek=saved;
+    const current=sharedWeek||(asg[0]&&{label:asg[0].week_label,no:asg[0].week_no});
+    if(seq===benSeq)picks=new Set(asg.map(a=>a.goal_code));
+    if(current&&editing===weekEdit){$("weekLabel").value=current.label??"";$("weekNo").value=current.no??"";}
+    $("curWeek").textContent=asg.length?"الحالي: "+asg.length+" أهداف ("+(current?.label||"")+")":"لا أهداف مسندة بعد";
+    weekLoadedId=id;weekReadOK=true;renderBankChecks();weekControls();
+  }catch(e){if(selection===weekSelection){$("weekSaveStatus").textContent="تعذّر تحميل الأسبوع. أعد فتح المستفيد وحاول مرة أخرى.";weekControls();}return;}
+
   progReset(); renderDaily(); renderDepts();
 }
 
@@ -601,19 +619,31 @@ async function wsLinks(){
 }
 $("clearPicksBtn").onclick = ()=>{ benSeq++; picks.clear(); renderBankChecks(); };
 
-async function saveWeek(){
-  if(!curBen) return;
-  const label = $("weekLabel").value.trim() || "الأسبوع الجديد";
-  const no = parseInt($("weekNo").value, 10) || 0;
-  const btn = $("saveWeekBtn"); btn.disabled = true;
-  try{
-    await api("assignments?beneficiary_id=eq."+curBen.id+"&active=eq.true", { method:"PATCH", body: JSON.stringify({ active:false }) });
-    const rows = [...picks].map((c,i)=>({ beneficiary_id: curBen.id, week_label: label, week_no: no, goal_code: c, sort: i+1 }));
-    if(rows.length) await api("assignments", { method:"POST", body: JSON.stringify(rows) });
-    toast("تم حفظ " + rows.length + " أهداف");
-    selectBen(curBen.id);
-  }catch(e){ toast("خطأ: " + e); }
-  btn.disabled = false;
+async function saveWeek(weekOnly=false){
+  if(weekBusy||!curBen||weekLoadedId!==curBen.id||!weekReadOK)return;
+  const label=$("weekLabel").value.trim();
+  const raw=$("weekNo").value.trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16));
+  const no=Number(raw);
+  const status=$("weekSaveStatus");
+  if(!label||Array.from(label).length>120||!/^\d+$/.test(raw)||no<1||no>2147483647){
+    status.textContent="اكتب مسمّى الأسبوع ورقمًا صحيحًا أكبر من صفر.";return;
+  }
+  const id=curBen.id, selection=weekSelection, editing=weekEdit, revision=benSeq;
+  const body={p_label:label,p_no:no,p_beneficiary:id,p_goals:weekOnly?null:[...picks]};
+  weekBusy=true;weekControls();status.textContent="جاري الحفظ…";
+  try {
+    const saved=await api("rpc/save_specialist_week_v1",{method:"POST",body:JSON.stringify(body)});
+    sharedWeek=saved;
+    if(weekSelection===selection&&weekEdit===editing&&benSeq===revision){
+      $("weekLabel").value=saved.label;$("weekNo").value=saved.no;
+      if(!weekOnly)$("curWeek").textContent=picks.size?"الحالي: "+picks.size+" أهداف ("+saved.label+")":"لا أهداف مسندة بعد";
+      else if($("curWeek").textContent.startsWith("الحالي:"))$("curWeek").textContent=$("curWeek").textContent.split(" (")[0]+" ("+saved.label+")";
+      window.dispatchEvent(new Event("training-goal-selection-changed"));
+    }else if(weekSelection!==selection&&weekEdit===editing&&curBen){await selectBen(curBen.id);}
+    status.textContent=weekOnly?"تم حفظ الأسبوع لكل المستفيدين المسندين لك. لم تتغيّر الأهداف.":"تم حفظ أهداف المستفيد الحالي والأسبوع لكل المستفيدين المسندين لك.";
+    if(!weekOnly&&curBen?.id===id){progReset();renderDaily();renderDepts();}
+  }catch(e){status.textContent="تعذّر حفظ الأسبوع. حاول مرة أخرى.";}
+  finally{weekBusy=false;weekControls();}
 }
 
 const LV=["لم ينفذ المهمة","نفّذ المهمة بشكل ضعيف (بمساعدة كاملة)","نفّذ المهمة بمساعدة جزئية كبيرة","نفّذ المهمة بمساعدة جزئية وتطابق شبه كامل","أنجز المهمة بشكل تام بدون مساعدة"];
@@ -992,7 +1022,8 @@ $("navHome").onclick=()=>showView("home"); $("navAdmin").onclick=()=>showView("a
 $("pendOut").onclick=doLogout;
 $("loginBtn").onclick = login;
 $("logoutBtn").onclick = doLogout;
-$("saveWeekBtn").onclick = saveWeek;
+$("saveWeekBtn").onclick = ()=>saveWeek(false);
+$("saveWeekOnlyBtn").onclick = ()=>saveWeek(true);
 function bankBy(c){ return bank.find(g=>g.code===c); }
 (() => {
 const btn=$("pptxBtn"), save=$("familyPdfSave"), status=$("familyPdfStatus");

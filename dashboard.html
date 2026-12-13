@@ -184,8 +184,8 @@
         <button type="button" class="ghost" id="pptxBtn">تصدير PDF لأولياء الأمور</button>
         <a id="familyPdfSave" download hidden>حفظ ملف PDF</a>
         <span id="familyPdfStatus" role="status" aria-live="polite" class="muted"></span>
-        <button type="button" class="ghost" id="vidBtn">تحميل فيديوهات الأهداف</button>
-        <a id="vidSave" download="goal-videos.zip" hidden>حفظ ملف الفيديوهات (ZIP)</a>
+        <button type="button" class="ghost" id="vidBtn">تحميل فيديوهات الأهداف وصورها</button>
+        <a id="vidSave" download="goal-videos.zip" hidden>حفظ الفيديوهات والصور (ZIP)</a>
         <button type="button" class="ghost" id="vidRetry" hidden>إعادة المحاولة</button>
         <span class="muted" id="vidStatus" role="status" aria-live="polite"></span>
         <span class="muted" id="curWeek"></span>
@@ -234,6 +234,7 @@
 <div id="toast" class="hidden"><span></span></div>
 <script src="js/calls.js?v=2"></script>
 <script src="vendor/jszip.min.js"></script>
+<script src="js/goal-steps.js?v=1"></script>
 <script src="js/pptx.js?v=4"></script>
 <script src="js/pwa.js?v=56"></script>
 <script src="js/footer.js?v=20"></script>
@@ -461,7 +462,7 @@ async function boot(){
   try{ nfInit(); }catch(e){}
   if(me[0].role==="admin"){ $("navBar").classList.remove("hidden"); loadAdmin().catch(e=>toast(String(e))); }
   bens = await api("beneficiaries?active=eq.true&specialist_id=eq."+UID+"&select=id,first_name,father_name,token,guardian_codes(code)&order=created_at.asc");
-  bank = await api("bank_goals?select=code,title,ready,needs_text_review,media,parent_guide,domains(title,sort,stations(name,sort))&order=code.asc");
+  bank = await api("bank_goals?select=code,title,steps,ready,needs_text_review,media,parent_guide,domains(title,sort,stations(name,sort))&order=code.asc");
   renderBens();
   renderBank();
   if(bens[0]) selectBen(bens[0].id);
@@ -1084,23 +1085,23 @@ btn.onclick=async()=>{
     clearPrepared();
     status.textContent = "";
   });
-  async function receiveVideo(file, signal) {
+  async function receiveMedia(path, signal) {
     const controller = new AbortController();
     const cancel = () => controller.abort();
     if (signal.aborted) cancel(); else signal.addEventListener("abort", cancel, {once:true});
     const timer = setTimeout(cancel, 30000);
     try {
-      const response = await fetch("assets/video/" + encodeURIComponent(file), {signal: controller.signal});
+      const response = await fetch(path, {signal: controller.signal});
       if (!response.ok) throw new Error("HTTP " + response.status);
       const blob = await response.blob();
-      if (!blob.size || /^(text\/|application\/(?:json|xml))/i.test(blob.type)) throw new Error("Not a video");
+      if (!blob.size || /^(text\/|application\/(?:json|xml))/i.test(blob.type)) throw new Error("Invalid media");
       return blob;
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", cancel);
     }
   }
-  function videoName(title, used) {
+  function mediaStem(title, used) {
     const raw = String(title).normalize("NFC").replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "");
     let stem = "", bytes = 0;
     const encoder = new TextEncoder();
@@ -1111,8 +1112,8 @@ btn.onclick=async()=>{
     }
     stem = stem.replace(/[ .]+$/g, "");
     if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = "فيديو " + stem;
-    let name = stem + ".mp4";
-    for (let n=2; used.has(name.toLowerCase()); n++) name = `${stem} (${n}).mp4`;
+    let name = stem;
+    for (let n=2; used.has(name.toLowerCase()); n++) name = `${stem} (${n})`;
     used.add(name.toLowerCase());
     return name;
   }
@@ -1127,60 +1128,70 @@ btn.onclick=async()=>{
     const vids = selected.map(code => {
       const g = bankBy(code) || {};
       const file = g.media?.video;
-      return typeof file === "string" && file ? {file, title:g.title || "فيديو الهدف"} : null;
+      return {file: typeof file === "string" && file ? file : null, code:String(code), steps:g.steps, title:g.title || "الهدف " + code};
     }).filter(Boolean);
     if (!vids.length) { status.textContent = "لا توجد فيديوهات جاهزة للأهداف المحددة بعد."; return; }
     const old = btn.textContent;
     const run = new AbortController();
     cancelCurrent = run;
     btn.disabled = true;
-    btn.textContent = "جاري تجهيز الفيديوهات…";
-    status.textContent = "جاري تجهيز ملفات الفيديو…";
+    btn.textContent = "جاري تجهيز الفيديوهات والصور…";
+    status.textContent = "جاري تجهيز ملفات الفيديو والصور…";
     try {
       if (typeof JSZip !== "function") throw new Error("ZIP unavailable");
       const zip = new JSZip();
       const files = new Array(vids.length);
       let next = 0, finished = 0;
-      status.textContent = `جاري تجهيز الفيديوهات: 0 من ${vids.length}…`;
+      status.textContent = `جاري تجهيز الفيديوهات والصور: 0 من ${vids.length}…`;
       async function worker() {
         while (stillCurrent() && next < vids.length) {
           const i = next++;
-          try { files[i] = await receiveVideo(vids[i].file, run.signal); }
-          catch (_) { /* An unavailable file does not stop the other downloads. */ }
-          if (stillCurrent()) status.textContent = `جاري تجهيز الفيديوهات: ${++finished} من ${vids.length}…`;
+          const v = vids[i];
+          const safe = p => p.catch(() => null);
+          const tasks = [v.file ? safe(receiveMedia("assets/video/" + encodeURIComponent(v.file), run.signal)) : null,
+            window.GoalStepImage ? safe(window.GoalStepImage.render(v)) : null];
+          files[i] = await Promise.all(tasks);
+          if (stillCurrent()) status.textContent = `جاري تجهيز الفيديوهات والصور: ${++finished} من ${vids.length}…`;
         }
       }
       await Promise.all(Array.from({length:Math.min(2, vids.length)}, worker));
       if (!stillCurrent()) return;
-      const saved = [];
+      const lines = [];
       const usedNames = new Set();
+      let videoCount = 0, imageCount = 0;
+      const incomplete = [];
       for (const [i,v] of vids.entries()) {
-        if (!files[i]) continue;
-        const name = videoName(v.title, usedNames);
-        zip.file(name, new Uint8Array(await files[i].arrayBuffer()), {compression:"STORE"});
+        const [video, image] = files[i] || [];
+        const stem = mediaStem(v.title, usedNames);
+        const vName = stem + ".mp4", iName = image ? stem + "." + image.ext : null;
+        if (video) { zip.file(vName, new Uint8Array(await video.arrayBuffer()), {compression:"STORE"}); videoCount++; }
+        if (image) { zip.file(iName, new Uint8Array(await image.blob.arrayBuffer()), {compression:"STORE"}); imageCount++; }
         files[i] = null;
-        saved.push({name,title:v.title});
+        const missing = [!video && "الفيديو", !image && "الصورة"].filter(Boolean);
+        if (missing.length) incomplete.push(v.title);
+        lines.push(`${v.title} | ${video ? vName : "الفيديو غير متاح"} | ${image ? iName : "الصورة غير متاحة"}`);
       }
       if (!stillCurrent()) return;
-      if (!saved.length) {
-        status.textContent = "تعذّر تنزيل الفيديوهات. تحقّق من الاتصال وحاول مرة أخرى.";
+      if (!videoCount && !imageCount) {
+        status.textContent = "تعذّر تنزيل الفيديوهات والصور. تحقّق من الاتصال وحاول مرة أخرى.";
         retry.hidden = false;
         return;
       }
       status.textContent = "جاري تجهيز ملف ZIP…";
-      zip.file("list.txt", "\ufeff" + saved.map(v => `${v.name}  =  ${v.title}`).join("\r\n"));
+      zip.file("list.txt", "\ufeff" + lines.join("\r\n"));
       const archive = await zip.generateAsync({type:"blob",compression:"STORE"});
       if (!stillCurrent()) return;
       preparedUrl = URL.createObjectURL(archive);
       save.href = preparedUrl;
       save.hidden = false;
-      const missed = selected.length - saved.length;
-      status.textContent = missed
-        ? `الملف جاهز للحفظ: ${saved.length} من ${selected.length} فيديو. لم تُضف ${missed} لعدم توفرها أو لتعذّر الاتصال.`
-        : `الملف جاهز للحفظ: ${saved.length} فيديو.`;
+      status.textContent = `الملف جاهز للحفظ: ${videoCount} من ${selected.length} فيديو و${imageCount} من ${selected.length} صورة.`;
+      if (incomplete.length) {
+        status.textContent += " راجع list.txt لمعرفة الملفات التي تعذّر تنزيلها، أو أعد المحاولة.";
+        retry.hidden = false;
+      }
     } catch (_) {
       if (!stillCurrent()) return;
-      status.textContent = "تعذّر تجهيز ملف الفيديوهات. حاول مرة أخرى.";
+      status.textContent = "تعذّر تجهيز ملف الفيديوهات والصور. حاول مرة أخرى.";
       retry.hidden = false;
     } finally {
       if (cancelCurrent === run) cancelCurrent = null;

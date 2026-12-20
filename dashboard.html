@@ -41,6 +41,21 @@
   #toast { position: fixed; bottom: 18px; inset-inline: 0; text-align: center; pointer-events: none; }
   #toast span { background: #12332e; color: #fff; padding: 8px 18px; border-radius: 99px; font-size: .88rem; }
   .hidden { display: none !important; }
+  #benManage[hidden],#benManageAll[hidden],#benLifecycleList[hidden],#benLifecycleConfirm[hidden],#benLifecycleRetry[hidden],#benLifecyclePrompt[hidden],#benLifecycleOwner[hidden]{display:none!important}
+  #benLifecycleDialog{color:#12332e;width:min(560px,calc(100% - 28px));max-height:min(82vh,720px);max-height:min(82dvh,720px);border:0;border-radius:16px;padding:18px;margin:auto;overflow:auto;box-shadow:0 14px 50px #123a3540}
+  #benLifecycleDialog::backdrop{background:#0b292d85}
+  #benLifecycleDialog .lc-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+  #benLifecycleDialog h2{font-size:1.18rem;color:#0b6b73}
+  #benLifecycleList{display:grid;gap:10px;margin:14px 0}
+  #benLifecycleList li{list-style:none;border:1px solid #dbeae7;border-radius:12px;padding:12px}
+  #benLifecycleList .lc-identity{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;margin-bottom:8px;overflow-wrap:anywhere}
+  #benLifecycleList .lc-muted{background:#edf0ef;color:#465954}
+  #benLifecycleDialog #benLifecycleConfirm{padding:12px;border:1px solid #ddedeb;border-radius:12px;background:#f6fbfa;line-height:1.7}
+  #benLifecycleDialog #benLifecycleConfirm[data-action=delete]{background:#fff5f4;border-color:#f7d6d2}
+  #benLifecycleConfirm p,#benLifecycleStatus{margin:8px 0;overflow-wrap:anywhere}
+  #benLifecyclePrompt input{display:block;margin-top:6px}
+  #benLifecycleDialog button{min-height:44px}
+  @media(max-width:480px){#benLifecycleDialog{padding:14px}#benLifecycleDialog .lc-head{align-items:start}#benLifecycleDialog button{padding-inline:12px}}
   textarea { width: 100%; min-height: 120px; border: 1.5px solid #cbd5d1; border-radius: 10px; padding: 10px; font-size: .9rem; }
   body:has(#loginCard:not(.hidden)) { background: linear-gradient(160deg,#0e8791 0%,#14b8a6 45%,#f0f4f3 45%); }
   #loginCard { max-width: 400px; margin: 7vh auto 0; padding: 28px 22px 22px; text-align: center; border-radius: 20px; box-shadow: 0 10px 30px rgba(13,60,55,.18); }
@@ -159,6 +174,7 @@
         <button class="ghost" id="nbBtn">إضافة مستفيد</button>
       </div>
       <p class="muted" style="margin-top:6px">الاسم الأول واسم الأب فقط. لا رقم هوية ولا تاريخ ميلاد ولا تشخيص.</p>
+      <button type="button" class="ghost" id="benManage" style="margin-top:12px" hidden>إدارة المستفيدين</button>
     </div>
     <div class="card" aria-labelledby="rosterPdfTitle">
       <h2 id="rosterPdfTitle">أهداف الأسبوع لكل المستفيدين</h2>
@@ -229,11 +245,31 @@
       <div id="specList"></div>
       <h2 style="margin-top:14px">نقل مستفيد إلى أخصائي آخر</h2>
       <div class="row"><select id="mvBen" style="padding:8px;border-radius:8px"></select><select id="mvTo" style="padding:8px;border-radius:8px"></select><button class="ghost" id="mvBtn">نقل</button></div>
-      <p class="muted" style="margin-top:6px">المشرف يرى كل المستفيدين للقراءة فقط. حذف حساب أخصائي يتطلب نقل مستفيديه أولًا.</p>
+      <p class="muted" style="margin-top:6px">حذف حساب أخصائي يتطلب نقل مستفيديه أولًا.</p>
+      <button type="button" class="ghost" id="benManageAll" style="margin-top:12px" hidden>إدارة مستفيدي الأخصائيين</button>
     </div>
 
     </div>
   </div>
+    <dialog id="benLifecycleDialog" aria-labelledby="benLifecycleTitle">
+      <div class="lc-head"><h2 id="benLifecycleTitle" tabindex="-1">إدارة المستفيدين</h2><button type="button" class="ghost" id="benLifecycleClose">إغلاق</button></div>
+      <p class="muted" id="benLifecycleScope"></p>
+      <p class="muted" id="benLifecycleStatus" role="status" aria-live="polite"></p>
+      <button type="button" class="ghost" id="benLifecycleRetry" hidden>تحديث القائمة</button>
+      <ul id="benLifecycleList"></ul>
+      <section id="benLifecycleConfirm" aria-labelledby="benLifecycleConfirmTitle" hidden>
+        <h3 id="benLifecycleConfirmTitle" tabindex="-1"></h3>
+        <p id="benLifecycleOwner" style="font-weight:700" hidden></p>
+        <p id="benLifecycleDetails"></p>
+        <label id="benLifecyclePrompt" for="benLifecycleWord" hidden>اكتب «حذف نهائي» للتأكيد
+          <input id="benLifecycleWord" type="text" maxlength="24" inputmode="text" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="row">
+          <button type="button" id="benLifecycleApply" disabled></button>
+          <button type="button" class="ghost" id="benLifecycleBack">رجوع</button>
+        </div>
+      </section>
+    </dialog>
 </main>
 <div id="notifPanel" class="hidden" style="position:fixed;top:60px;inset-inline-start:8px;inset-inline-end:8px;max-width:440px;margin-inline:auto;z-index:50;background:#fff;border:1px solid #cbd5d3;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.2);max-height:70vh;overflow:auto;padding:12px">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>الإشعارات</b><span><button type="button" class="ghost" id="nfRead">تعليم الكل كمقروء</button> <button type="button" class="ghost" id="nfClose">✕</button></span></div>
@@ -476,6 +512,7 @@ async function boot(){
   renderBank();
   if(bens[0]) selectBen(bens[0].id);
   startCalls();
+  probeBenLifecycle();
 }
 
 function benName(b){ return [b.first_name, b.father_name].filter(Boolean).join(" "); }
@@ -1036,6 +1073,112 @@ $("loginBtn").onclick = login;
 $("logoutBtn").onclick = doLogout;
 $("saveWeekBtn").onclick = ()=>saveWeek(false);
 $("saveWeekOnlyBtn").onclick = ()=>saveWeek(true);
+async function probeBenLifecycle(){
+  if(!window.HTMLDialogElement||typeof $("benLifecycleDialog").showModal!=="function")return;
+  try{
+    const r=await rpc("beneficiary_lifecycle_list_v1",{p_scope:"assigned"});
+    $("benManage").hidden=r?.ready!==true;$("benManageAll").hidden=r?.ready!==true||r?.can_manage_all!==true;
+  }catch(_){$("benManage").hidden=$("benManageAll").hidden=true;}
+}
+(() => {
+  const launch=$("benManage"), launchAll=$("benManageAll"), dlg=$("benLifecycleDialog"), close=$("benLifecycleClose"),
+    status=$("benLifecycleStatus"), list=$("benLifecycleList"), retry=$("benLifecycleRetry"),
+    confirm=$("benLifecycleConfirm"), apply=$("benLifecycleApply"), back=$("benLifecycleBack"),
+    prompt=$("benLifecyclePrompt"), word=$("benLifecycleWord");
+  const phrase="حذف نهائي";
+  const labels={deactivate:"تعطيل",reactivate:"إعادة تفعيل",delete:"حذف نهائي"};
+  const success={deactivate:"تم تعطيل المستفيد.",reactivate:"تمت إعادة تفعيل المستفيد.",delete:"تم الحذف النهائي من التطبيق."};
+  let pending=null,busy=false,readSeq=0,scope="assigned",returnFocus=launch;
+  function specialist(b){return b.specialist_name|| (b.specialist_id?"أخصائي بدون اسم معروض":"غير مسند");}
+  function descriptor(b){return `الأخصائي: ${specialist(b)} · السجل: ${b.id.slice(-8)}`;}
+  function picker(){
+    pending=null;word.value="";apply.disabled=true;confirm.hidden=true;list.hidden=false;
+  }
+  function state(){apply.disabled=busy||!pending||(pending.action==="delete"&&word.value.trim()!==phrase);}
+  function draw(rows){
+    list.replaceChildren();
+    for(const b of rows){
+      const row=document.createElement("li"), identity=document.createElement("div"), name=document.createElement("b"), badge=document.createElement("span"), actions=document.createElement("div");
+      identity.className="lc-identity";name.textContent=benName(b);
+      badge.className=b.active?"pill":"pill lc-muted";badge.textContent=b.active?"نشط":"معطّل";
+      identity.append(name,badge);actions.className="row";
+      const types=b.active?["deactivate"]:["reactivate","delete"];
+      for(const action of types){
+        const btn=document.createElement("button");btn.type="button";btn.className=action==="delete"?"danger":"ghost";btn.textContent=labels[action];
+        btn.setAttribute("aria-label",`${labels[action]} ${benName(b)}${scope==="all"?" – "+descriptor(b):""}`);
+        btn.addEventListener("click",()=>choose(b,action,btn));actions.appendChild(btn);
+      }
+      row.append(identity);
+      if(scope==="all"){
+        const owner=document.createElement("p");owner.className="muted";owner.style.marginBottom="6px";owner.textContent=descriptor(b);row.appendChild(owner);
+      }
+      row.append(actions);list.appendChild(row);
+    }
+  }
+  function choose(b,action,opener){
+    if(busy)return;
+    pending={id:b.id,owner:b.specialist_id,action,opener};list.hidden=true;retry.hidden=true;status.textContent="";confirm.hidden=false;confirm.dataset.action=action;
+    $("benLifecycleConfirmTitle").textContent=labels[action]+" «"+benName(b)+"»؟";
+    $("benLifecycleOwner").hidden=scope!=="all";
+    $("benLifecycleOwner").textContent=scope==="all"?descriptor(b):"";
+    $("benLifecycleDetails").textContent={
+      deactivate:"لن يفتح رابط ولي الأمر، وسيختفي المستفيد من القائمة النشطة وتتوقف التذكيرات. تبقى بياناته ويمكنك إعادة تفعيله في أي وقت.",
+      reactivate:"سيعود المستفيد إلى القائمة النشطة ويعمل رابط ولي الأمر السابق مع بياناته المحفوظة.",
+      delete:"سيُحذف سجل المستفيد ورابط ولي الأمر والأهداف والتقييمات والتقدّم والموافقات وطلبات المكالمات والإشعارات المرتبطة والتذكيرات. لا يمكن التراجع أو محو الملفات التي سبق تنزيلها."
+    }[action];
+    prompt.hidden=action!=="delete";word.value="";apply.className=action==="delete"?"danger":"";apply.textContent=labels[action];state();
+    $("benLifecycleConfirmTitle").focus();
+  }
+  async function read(sync=false,notice=""){
+    const seq=++readSeq;list.replaceChildren();retry.hidden=true;status.textContent=notice||"جاري تحميل المستفيدين…";
+    try{
+      const [r,active]=await Promise.all([
+        rpc("beneficiary_lifecycle_list_v1",{p_scope:scope}),
+        sync?api("beneficiaries?active=eq.true&specialist_id=eq."+encodeURIComponent(UID)+"&select=id,first_name,father_name,token,guardian_codes(code)&order=created_at.asc"):Promise.resolve(null)
+      ]);
+      if(!dlg.open||seq!==readSeq)return;
+      if(r?.ready!==true||!Array.isArray(r.beneficiaries)){
+        status.textContent="إدارة المستفيدين غير متاحة الآن.";launch.hidden=launchAll.hidden=true;return;
+      }
+      if(sync){
+        if(!Array.isArray(active))throw Error("Invalid beneficiary list");
+        ++benSeq;++weekSelection;curBen=null;benPicked=false;weekReadOK=false;weekLoadedId=null;bens=active;
+        $("glinkRow").textContent="";$("benContent").classList.add("hidden");renderBens();weekControls();
+        if($("navBar")&&!$("navBar").classList.contains("hidden"))loadAdmin().catch(()=>{});
+        loadCalls().catch(()=>{});nfLoad(true).catch(()=>{});
+      }
+      draw(r.beneficiaries);status.textContent=notice||(!r.beneficiaries.length?"لا يوجد مستفيدون مسندون لك.":"");
+    }catch(_){if(dlg.open&&seq===readSeq){status.textContent=(notice?notice+" ":"")+"تعذّر تحديث القائمة. حاول تحديثها قبل تنفيذ أي إجراء آخر.";retry.hidden=false;}}
+  }
+  function open(next,btn){
+    if(weekBusy)return;
+    scope=next;returnFocus=btn;picker();
+    $("benLifecycleScope").textContent=scope==="all"?"تأكد من اسم المستفيد والأخصائي قبل اختيار أي إجراء.":"تظهر هنا سجلات المستفيدين المسندين لك فقط، سواء كانوا نشطين أو معطّلين.";
+    dlg.showModal();$("benLifecycleTitle").focus();read();
+  }
+  launch.onclick=()=>open("assigned",launch);
+  launchAll.onclick=()=>open("all",launchAll);
+  close.onclick=()=>{if(!busy)dlg.close();};
+  dlg.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
+  dlg.addEventListener("close",()=>{++readSeq;picker();if(!returnFocus.hidden)returnFocus.focus();});
+  retry.onclick=()=>read(true);
+  back.onclick=()=>{const opener=pending?.opener;picker();opener?.focus();};
+  word.oninput=state;
+  apply.onclick=async()=>{
+    if(!pending||busy||apply.disabled)return;
+    const request=pending;
+    busy=true;state();back.disabled=close.disabled=word.disabled=true;status.textContent="جاري تنفيذ الإجراء…";
+    try{
+      const r=await rpc("beneficiary_lifecycle_set_v1",{p_id:request.id,p_action:request.action,p_expected_specialist:request.owner,p_confirm:request.action==="delete"?word.value.trim():null});
+      if(r?.ok!==true||r.id!==request.id||r.action!==request.action)throw Error("Unexpected result");
+      window.dispatchEvent(new Event("training-roster-changed"));picker();
+      await read(true,success[request.action]);
+    }catch(_){
+      window.dispatchEvent(new Event("training-roster-changed"));picker();
+      await read(true,"تعذّر تأكيد نتيجة الإجراء. راجع حالة المستفيد في القائمة قبل المحاولة مرة أخرى.");
+    }finally{busy=false;close.disabled=back.disabled=word.disabled=false;state();$("benLifecycleTitle").focus();}
+  };
+})();
 function bankBy(c){ return bank.find(g=>g.code===c); }
 async function makeRosterPdf(roster, week){
   await Promise.all([document.fonts.load('400 26px "Plex Arabic"','الأهداف'),document.fonts.load('700 30px "Plex Arabic"','أهداف الأسبوع')]);

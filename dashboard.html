@@ -160,6 +160,15 @@
       </div>
       <p class="muted" style="margin-top:6px">الاسم الأول واسم الأب فقط. لا رقم هوية ولا تاريخ ميلاد ولا تشخيص.</p>
     </div>
+    <div class="card" aria-labelledby="rosterPdfTitle">
+      <h2 id="rosterPdfTitle">أهداف الأسبوع لكل المستفيدين</h2>
+      <p class="muted" style="margin-bottom:10px">قائمة بأسماء المستفيدين النشطين المسندين لك وأهدافهم المحفوظة. الملف للاستخدام الداخلي.</p>
+      <div class="row">
+        <button type="button" class="ghost" id="rosterPdfBtn">تصدير PDF لكل المستفيدين</button>
+        <a id="rosterPdfSave" type="application/pdf" download hidden>حفظ ملف PDF المجمّع</a>
+      </div>
+      <p id="rosterPdfStatus" role="status" class="muted" style="margin-top:6px"></p>
+    </div>
     <div class="card" id="callCard">
       <h2>طلبات المكالمات</h2>
       <p class="muted" id="callStatus">الطلبات من ٨ لـ٣ عصرًا، الأحد للخميس، بتوقيت الرياض.</p>
@@ -635,6 +644,7 @@ async function saveWeek(weekOnly=false){
   try {
     const saved=await api("rpc/save_specialist_week_v1",{method:"POST",body:JSON.stringify(body)});
     sharedWeek=saved;
+    window.dispatchEvent(new Event("training-roster-changed"));
     if(weekSelection===selection&&weekEdit===editing&&benSeq===revision){
       $("weekLabel").value=saved.label;$("weekNo").value=saved.no;
       if(!weekOnly)$("curWeek").textContent=picks.size?"الحالي: "+picks.size+" أهداف ("+saved.label+")":"لا أهداف مسندة بعد";
@@ -973,6 +983,7 @@ async function addBen(){
   await api("guardian_codes",{method:"POST",body:JSON.stringify({code:rnd(36),beneficiary_id:rows[0].id})});
   $("nbFirst").value=""; $("nbFather").value=""; toast("تمت الإضافة");
   bens = await api("beneficiaries?active=eq.true&specialist_id=eq."+UID+"&select=id,first_name,father_name,token,guardian_codes(code)&order=created_at.asc");
+  window.dispatchEvent(new Event("training-roster-changed"));
   renderBens(); if(!curBen&&bens[0]) selectBen(bens[0].id); if($("navBar")&&!$("navBar").classList.contains("hidden")) loadAdmin();
 }
 let SP=[];
@@ -1026,6 +1037,135 @@ $("logoutBtn").onclick = doLogout;
 $("saveWeekBtn").onclick = ()=>saveWeek(false);
 $("saveWeekOnlyBtn").onclick = ()=>saveWeek(true);
 function bankBy(c){ return bank.find(g=>g.code===c); }
+async function makeRosterPdf(roster, week){
+  await Promise.all([document.fonts.load('400 26px "Plex Arabic"','الأهداف'),document.fonts.load('700 30px "Plex Arabic"','أهداف الأسبوع')]);
+  const J=window.jspdf.jsPDF, doc=new J({unit:"pt",format:"a4",compress:true});
+  const bidi=new J.__bidiEngine__({isInputVisual:false,isOutputVisual:true,isInputRtl:true,isOutputRtl:false,isSymmetricSwapping:true});
+  const W=1190,H=1684, left=93,right=W-left, end=H-137, scale=doc.internal.pageSize.getWidth()/W;
+  const cv=document.createElement("canvas");cv.width=W;cv.height=H;
+  const ctx=cv.getContext("2d",{alpha:false});
+  const ink="#153631", accent="#17665e", muted="#526763", pale="#eff8f6", rule="#dce9e5";
+  const number=n=>n.toLocaleString("ar-SA",{useGrouping:false});
+  const font=(size,bold)=>`${bold?700:400} ${size}px "Plex Arabic", Tahoma, sans-serif`;
+  const clean=t=>String(t??"").replace(/[\u202a-\u202e\u2066-\u2069]/g,"").replace(/\s+/g," ").trim();
+  const wrap=(value,width,size,bold=false)=>{
+    ctx.font=font(size,bold);const lines=[];let line="";
+    for(const word of clean(value).split(" ")){
+      if(!word)continue;
+      if(ctx.measureText(word).width>width){
+        if(line){lines.push(line);line="";}
+        for(const letter of word){if(line&&ctx.measureText(line+letter).width>width){lines.push(line);line="";}line+=letter;}
+      }else if(line&&ctx.measureText(line+" "+word).width>width){lines.push(line);line=word;}
+      else line=line?line+" "+word:word;
+    }
+    if(line)lines.push(line);return lines;
+  };
+  function paint(text,x,y,size,bold,color,align="right"){
+    ctx.font=font(size,bold);ctx.direction="rtl";ctx.textBaseline="alphabetic";ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(text,x,y);
+  }
+  function line(x,y,w,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,2);}
+  let page=0,y=0,layer=[];
+  function start(){
+    page++;layer=[];ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);
+    ctx.fillStyle=accent;ctx.fillRect(left,80,right-left,8);
+    const heading=page===1?"أهداف الأسبوع للمستفيدين":"أهداف الأسبوع للمستفيدين (تابع)";
+    paint(heading,right,159,45,true,ink);layer.push([heading,159]);
+    let wy=218;
+    for(const weekLine of wrap(week,right-left,33,true)){paint(weekLine,right,wy,33,true,accent);layer.push([weekLine,wy]);wy+=49;}
+    line(left,wy-15,right-left,rule);y=wy+22;
+  }
+  function uniHex(value){let h="FEFF";for(let i=0;i<value.length;i++)h+=value.charCodeAt(i).toString(16).padStart(4,"0");return h;}
+  function finish(){
+    line(left,H-102,right-left,rule);paint(`صفحة ${number(page)}`,right,H-52,22,false,muted);
+    if(page>1)doc.addPage();
+    doc.addImage(cv.toDataURL("image/jpeg",0.93),"JPEG",0,0,doc.internal.pageSize.getWidth(),doc.internal.pageSize.getHeight(),undefined,"FAST");
+    // The visible page uses the browser's Arabic shaping. Keep a second, invisible Unicode layer for PDF text readers.
+    doc.setFontSize(12);
+    for(const [text,at] of layer){
+      if(!text)continue;
+      const visual=bidi.doBidiReorder(text,[],[]);
+      doc.internal.write(`/Span << /ActualText <${uniHex(visual)}> >> BDC`);
+      doc.text("X".repeat(Math.min(80,text.length)),(right-30)*scale,at*scale,{align:"right",renderingMode:"invisible"});
+      doc.internal.write("EMC");
+    }
+  }
+  function studentHeader(name,continued=false){
+    const full=clean(name)+(continued?" (تابع)":"");
+    const parts=wrap(full,right-left-55,33,true), height=parts.length*43+22;
+    ctx.fillStyle=pale;ctx.fillRect(left,y,right-left,height);
+    let dy=y+44;for(const p of parts){paint(p,right-26,dy,33,true,ink);dy+=43;}
+    layer.push([full,y+44]);y+=height+16;
+  }
+  start();
+  for(const b of roster){
+    const goals=b.goals.length?b.goals:["لا توجد أهداف محفوظة لهذا الأسبوع"];
+    const nameLines=wrap(b.name,right-left-55,33,true).length;
+    const wrapped=goals.map(g=>wrap(g,right-left-125,30));
+    const h=nameLines*43+38+wrapped.reduce((n,lines)=>n+lines.length*45+12,0)+32;
+    if(y+h>end&&y>360&&h<end-360){finish();start();}
+    else if(y+nameLines*43+125>end){finish();start();}
+    studentHeader(b.name);
+    for(let i=0;i<goals.length;i++){
+      const lines=wrapped[i];
+      if(y+lines.length*45+12>end&&lines.length*45+160<end-360){finish();start();studentHeader(b.name,true);}
+      let first=true;
+      for(const part of lines){
+        if(y+45>end){finish();start();studentHeader(b.name,true);}
+        if(first){if(b.goals.length)paint(number(i+1)+".",right-32,y+32,24,true,accent);layer.push([clean(goals[i]),y+32]);first=false;}
+        paint(part,right-92,y+32,30,false,b.goals.length?ink:muted);y+=45;
+      }
+      y+=12;
+    }
+    y+=32;
+  }
+  finish();cv.width=cv.height=1;
+  return {out:URL.createObjectURL(doc.output("blob")),pages:page};
+}
+(() => {
+  const btn=$("rosterPdfBtn"), save=$("rosterPdfSave"), status=$("rosterPdfStatus");
+  let url=null, revision=0, running=false;
+  function clear(){if(url)URL.revokeObjectURL(url);url=null;save.hidden=true;save.removeAttribute("href");status.textContent="";}
+  window.addEventListener("training-roster-changed",()=>{revision++;clear();});
+  window.addEventListener("pagehide",e=>{if(!e.persisted)clear();});
+  btn.onclick=async()=>{
+    if(running||!UID)return;
+    clear();
+    const thisRun=revision;
+    running=true;btn.disabled=true;status.textContent="جاري قراءة الأهداف المحفوظة…";
+    try{
+      const [students,weekInfo]=await Promise.all([
+        api("beneficiaries?specialist_id=eq."+encodeURIComponent(UID)+"&active=eq.true&select=id,first_name,father_name,assignments(id,goal_code,week_label,week_no,sort)&order=created_at.asc,id.asc&assignments.active=eq.true&assignments.order=sort.asc,id.asc"),
+        rpc("get_specialist_week_v1",{})
+      ]);
+      if(thisRun!==revision)return;
+      if(!Array.isArray(students))throw Error("ROSTER_LOAD_FAILED");
+      if(!students.length){status.textContent="لا يوجد مستفيدون نشطون مسندون لك.";return;}
+      if(students.some(b=>!Array.isArray(b.assignments))) throw Error("ROSTER_LOAD_FAILED");
+      // Legacy data may predate the shared week. Do not blend inconsistent weeks.
+      const assigned=students.flatMap(b=>b.assignments);
+      const week=weekInfo?.label?weekInfo:assigned[0]&&{label:assigned[0].week_label,no:assigned[0].week_no};
+      const weekNo=Number(week?.no);
+      if(!week?.label||!Number.isInteger(weekNo)||weekNo<1){status.textContent="احفظ مسمّى الأسبوع ورقمه من بطاقة أهداف الأسبوع، ثم أعد التصدير.";return;}
+      if(assigned.some(a=>a.week_label!==week.label||a.week_no!==week.no)){
+        status.textContent="الأهداف المحفوظة ليست كلها تحت نفس الأسبوع. راجع أسبوع كل مستفيد قبل التصدير.";return;
+      }
+      const roster=students.map(b=>({name:benName(b),goals:b.assignments.map(a=>{
+        const title=bankBy(a.goal_code)?.title;
+        if(!title)throw Error("ROSTER_GOAL_MISSING");
+        return title;
+      })}));
+      if(!window.jspdf?.jsPDF)await loadScript("vendor/jspdf.umd.min.js");
+      if(thisRun!==revision)return;
+      const {out,pages}=await makeRosterPdf(roster,week.label);
+      if(thisRun!==revision){URL.revokeObjectURL(out);return;}
+      url=out;save.href=url;save.download=`Tadrib - Week ${weekNo} - Goals.pdf`;save.hidden=false;
+      const goalCount=roster.reduce((n,b)=>n+b.goals.length,0);
+      status.textContent=`الملف جاهز للحفظ: ${students.length} مستفيد • ${goalCount} هدف • ${pages} صفحة.`;
+    }catch(e){
+      if(thisRun===revision)status.textContent=e?.message==="ROSTER_GOAL_MISSING"?"تعذّر عرض أحد الأهداف من بنك الأهداف. أعد تحميل اللوحة وحاول مرة أخرى.":"تعذّر تجهيز ملف PDF. حاول مرة أخرى.";
+    }finally{running=false;btn.disabled=false;}
+  };
+})();
 (() => {
 const btn=$("pptxBtn"), save=$("familyPdfSave"), status=$("familyPdfStatus");
 let url=null, revision=0, running=false;
